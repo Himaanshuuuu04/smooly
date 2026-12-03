@@ -189,6 +189,7 @@ static HBRUSH g_brSide = nullptr, g_brBg = nullptr;
 struct UiRow { int page, card, kind, top, h, cx, cy, ch; HWND ctrl; std::wstring label; std::wstring desc; };  // kind: 0 toggle,1 dropdown,2 slider,4 capture,5 remove,6 selector pill
 static std::vector<UiRow> g_rows;
 static int g_selBtn = 0;   // Buttons page: which registered button is shown
+static int g_advTab = 0;   // Advanced page: 0=Scrolling 1=Buttons&Drag 2=Shake 3=System
 
 // HugeIcons (stroke, 24x24 viewBox) rendered via the mini SVG path renderer below.
 static const char* IC_SCROLL[] = {
@@ -210,6 +211,10 @@ static const char* IC_GEN[] = {
 
 static const char* IC_HEART[] = {
     "M12.62 20.81c-.34.12-.9.12-1.24 0C8.48 19.82 2 15.69 2 8.69C2 5.6 4.49 3.1 7.56 3.1c1.82 0 3.43.88 4.44 2.24c1.01-1.36 2.62-2.24 4.44-2.24C19.51 3.1 22 5.6 22 8.69c0 7-6.48 11.13-9.38 12.12Z" };
+static const char* IC_ADV[] = {
+    "M3.8 5.2H5.5V6.8H3.8A.8.8 0 0 1 3.8 5.2ZM11.5 5.2H20.2A.8.8 0 0 1 20.2 6.8H11.5V5.2ZM11 6a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0ZM9.6 6a1.1 1.1 0 1 1-2.2 0a1.1 1.1 0 0 1 2.2 0Z",
+    "M3.8 11.2H12.5V12.8H3.8A.8.8 0 0 1 3.8 11.2ZM18.5 11.2H20.2A.8.8 0 0 1 20.2 12.8H18.5V11.2ZM18 12a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0ZM16.6 12a1.1 1.1 0 1 1-2.2 0a1.1 1.1 0 0 1 2.2 0Z",
+    "M3.8 17.2H7.0V18.8H3.8A.8.8 0 0 1 3.8 17.2ZM13.0 17.2H20.2A.8.8 0 0 1 20.2 18.8H13.0V17.2ZM12.5 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 0 1 5 0ZM11.1 18a1.1 1.1 0 1 1-2.2 0a1.1 1.1 0 0 1 2.2 0Z" };
 
 // Grab / pan hand (Material "pan_tool", 24x24, single filled path) — the grab cursor.
 static const char* IC_HANDGRAB[] = {
@@ -248,8 +253,8 @@ static const char* IC_MOUSE_RIGHT[] = {    // hugeicons mouse-right-click-01
     "M12 7.5c0-.466 0-.699-.076-.883a1 1 0 0 0-.541-.54C11.199 6 10.966 6 10.5 6s-.699 0-.883.076a1 1 0 0 0-.54.541C9 6.801 9 7.034 9 7.5v1c0 .466 0 .699.076.883a1 1 0 0 0 .541.54c.184.077.417.077.883.077s.699 0 .883-.076a1 1 0 0 0 .54-.541C12 9.199 12 8.966 12 8.5z" };
 
 struct SvgIcon { const char* const* paths; int n; };
-static const SvgIcon kIcons[6] = {
-    { IC_SCROLL, 2 }, { IC_POINTER, 1 }, { IC_CLICK, 2 }, { IC_MOD, 1 }, { IC_GEN, 2 }, { IC_HEART, 1 }
+static const SvgIcon kIcons[7] = {
+    { IC_SCROLL, 2 }, { IC_POINTER, 1 }, { IC_CLICK, 2 }, { IC_MOD, 1 }, { IC_GEN, 2 }, { IC_ADV, 3 }, { IC_HEART, 1 }
 };
 // "Mouse Icons" pack, ready to use anywhere via drawSvg(). kMouseScrollIcon reuses
 // the scroll-wheel mouse (hugeicons mouse-scroll-01 == IC_SCROLL).
@@ -266,16 +271,18 @@ static const SvgIcon kGlobeIcon  = { IC_GLOBE, 3 };
 static const SvgIcon kMailIcon   = { IC_MAIL, 2 };
 static const SvgIcon kGithubIcon = { IC_GITHUB, 1 };
 static const SvgIcon kUpdateIcon = { IC_UPDATE, 2 };
-static const wchar_t* const kPageNames[6] = { L"Scrolling", L"Pointer", L"Buttons", L"Modifier Keys", L"General", L"About" };
-static const wchar_t* const kPageSubs[6] = {
+static const wchar_t* const kPageNames[7] = { L"Scrolling", L"Pointer", L"Buttons", L"Modifier Keys", L"General", L"Advanced", L"About" };
+static const wchar_t* const kPageSubs[7] = {
     L"Momentum, speed, and scroll direction",
     L"Cursor movement and appearance",
     L"Remap extra mouse buttons to actions",
     L"Actions while holding a key",
     L"App startup and system behaviour",
+    L"Engine timing, drag thresholds, and shake-to-locate",
     L"Version, credits, and support" };
-static const int kNumPages = 6;
-#define PAGE_ABOUT 5
+static const int kNumPages = 7;
+#define PAGE_ADV   5
+#define PAGE_ABOUT 6
 
 // Keep this AHEAD of the newest published release, or the updater will offer to
 // "update" a dev build back down to it. Latest release at time of writing: v0.2.0.
@@ -318,6 +325,26 @@ static const wchar_t* const UPDATE_HOST = L"github.com";
 #define ID_EXCL_ADD  1040  // General page: pick a program to ignore
 #define ID_EXCL_BASE 4000  // 4000 + index = "remove this excluded app"
 #define ID_STARTUP 1007
+#define ID_ADV_TOUCHPAD     1050
+#define ID_ADV_REVH         1051
+#define ID_ADV_HZ           1052
+#define ID_ADV_CAP          1053
+#define ID_ADV_DRAG_INERTIA 1054
+#define ID_ADV_DRAG_INV     1055
+#define ID_ADV_DRAG_PX      1056
+#define ID_ADV_CLICK_MS     1057
+#define ID_ADV_HOLD_MS      1058
+#define ID_ADV_SHAKE_FAC    1059
+#define ID_ADV_SHAKE_DX     1060
+#define ID_ADV_SHAKE_WIN    1061
+#define ID_ADV_SHAKE_REV    1062
+#define ID_ADV_SHAKE_HOLD   1063
+#define ID_ADV_SHAKE_GROW   1064
+#define ID_ADV_SHAKE_SHRINK 1065
+#define ID_ADV_HOTKEY       1066
+#define ID_ADV_RESET        1067
+#define ID_ADV_TAB_BASE     4100 // 4100..4103 = Advanced-page sub-section pills
+#define TIMER_SCROLL        101
 #define ID_SUB     1100
 #define ID_FOOT    1101
 #define WM_TRAY   (WM_APP + 1)
@@ -342,6 +369,31 @@ static std::wstring cfgPath() {
 }
 
 static bool IsStartupOn();
+
+struct AdvField { const wchar_t* key; int Config::* mem; int def; int maxV; };
+static const AdvField kAdvFields[] = {
+    { L"touchpadBypass",    &Config::touchpadBypass,    1, 1 },
+    { L"reverseHoriz",      &Config::reverseHoriz,      0, 1 },
+    { L"frameHz",           &Config::frameHz,           1, 3 },
+    { L"notchCap",          &Config::notchCap,          1, 2 },
+    { L"dragInertia",       &Config::dragInertia,       1, 1 },
+    { L"dragInvert",        &Config::dragInvert,        0, 1 },
+    { L"dragThreshold",     &Config::dragThreshold,     0, 2 },
+    { L"clickWindow",       &Config::clickWindow,       1, 2 },
+    { L"holdDelay",         &Config::holdDelay,         1, 2 },
+    { L"shakeFactor",       &Config::shakeFactor,       2, 4 },
+    { L"shakeMinDx",        &Config::shakeMinDx,        1, 3 },
+    { L"shakeWindowMs",     &Config::shakeWindowMs,     1, 3 },
+    { L"shakeMinReversals", &Config::shakeMinReversals, 1, 3 },
+    { L"shakeHoldMs",       &Config::shakeHoldMs,       1, 4 },
+    { L"shakeGrowRate",     &Config::shakeGrowRate,     1, 3 },
+    { L"shakeShrinkRate",   &Config::shakeShrinkRate,   1, 3 },
+    { L"hotkey",            &Config::hotkey,            1, 1 },
+};
+
+static void ResetAdvancedConfig() {
+    for (const auto& f : kAdvFields) g_cfg.*(f.mem) = f.def;
+}
 
 static void LoadConfig() {
     std::wstring p = cfgPath();
@@ -409,6 +461,11 @@ static void LoadConfig() {
         if (m.button < 3 || m.button > 5) continue;   // drop any primary/secondary map from older configs
         g_maps.push_back(m);
     }
+    for (const auto& f : kAdvFields) {
+        int v = GetPrivateProfileIntW(L"advanced", f.key, f.def, p.c_str());
+        if (v < 0 || v > f.maxV) v = f.def;
+        g_cfg.*(f.mem) = v;
+    }
 }
 
 static void SaveConfig() {
@@ -464,6 +521,7 @@ static void SaveConfig() {
         wsprintfW(k, L"gl%d", (int)i); Wc(L"buttons", k, m.gL);
         wsprintfW(k, L"gr%d", (int)i); Wc(L"buttons", k, m.gR);
     }
+    for (const auto& f : kAdvFields) Wc(L"advanced", f.key, g_cfg.*(f.mem));
 }
 
 // ------------------------------------------------------------------ autostart
@@ -828,23 +886,27 @@ static void FreeShakeBase() {
 // Called on every raw mouse move (hook thread only -> plain statics are safe).
 static void DetectShake(const MSLLHOOKSTRUCT* ms) {
     if (!g_cfg.shake) return;
-    static LONG     sLastX = 0;   static int  sSign = 0;   static bool sInit = false;
-    static LONGLONG sRev[8] = {}; static int  sRevN = 0;
+    static LONG     sLastX = 0;    static int sSign = 0;   static bool sInit = false;
+    static LONGLONG sRev[16] = {}; static int sRevN = 0;
 
     LONG x = ms->pt.x;
     if (!sInit) { sLastX = x; sInit = true; return; }
     LONG dx = x - sLastX; sLastX = x;
-    if ((dx < 0 ? -dx : dx) < kShakeMinDx) return;
+    int minDx = cfgPick(kShakeMinDxVals, g_cfg.shakeMinDx, 1);
+    if ((dx < 0 ? -dx : dx) < minDx) return;
 
     int sign = dx > 0 ? 1 : -1;
     if (sSign != 0 && sign != sSign) {                 // a direction reversal
         LONGLONG now = nowTicks();
-        sRev[sRevN++ & 7] = now;
+        sRev[sRevN++ & 15] = now;
+        int winMs   = cfgPick(kShakeWinVals, g_cfg.shakeWindowMs, 1);
+        int minRev  = cfgPick(kShakeRevVals, g_cfg.shakeMinReversals, 1);
+        int holdMs  = cfgPick(kShakeHoldVals, g_cfg.shakeHoldMs, 1);
         int cnt = 0;
         for (LONGLONG t : sRev)
-            if (t != 0 && ticksToMs(now - t) <= kShakeWindowMs) cnt++;
-        if (cnt >= kShakeMinReversals) {
-            g_bigUntil.store(now + (LONGLONG)kShakeHoldMs * g_qpcFreq / 1000);
+            if (t != 0 && ticksToMs(now - t) <= winMs) cnt++;
+        if (cnt >= minRev) {
+            g_bigUntil.store(now + (LONGLONG)holdMs * g_qpcFreq / 1000);
             if (g_wake) SetEvent(g_wake);      // unpark the anim thread to run the zoom
         }
     }
@@ -1192,9 +1254,10 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
         // while scrolling (which has no such guard) kept working. Our own synthetic input
         // is already filtered above by dwExtraInfo == kInjectTag, so there's no feedback risk.
         const bool injected = (ms->flags & LLMHF_INJECTED) != 0;
+        const int dragPx = cfgPick(kDragPxVals, g_cfg.dragThreshold, 0);
         if (g_cCopyArmed) {                        // C + left-drag: note that a selection is being made
             int ddx = ms->pt.x - g_cDownX, ddy = ms->pt.y - g_cDownY;
-            if ((ddx < 0 ? -ddx : ddx) + (ddy < 0 ? -ddy : ddy) >= kDragPx) g_cCopyDragged = true;
+            if ((ddx < 0 ? -ddx : ddx) + (ddy < 0 ? -ddy : ddy) >= dragPx) g_cCopyDragged = true;
         }
         if (g_pBtn.load()) {                       // a managed button is held
             int da = g_pDragAction.load();
@@ -1210,7 +1273,7 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
                 // swallow, so its anchor must keep following the cursor.
                 {
                     int adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
-                    bool engaged = (g_dragTotal + adx + ady >= kDragPx) || g_pDragged.load();
+                    bool engaged = (g_dragTotal + adx + ady >= dragPx) || g_pDragged.load();
                     if (!(engaged && da != 2)) { g_dragLastX = ms->pt.x; g_dragLastY = ms->pt.y; }
                 }
                 if (da == 7) {                     // Gesture (flick)
@@ -1238,14 +1301,15 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
                     }
                 }
                 g_dragTotal += (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
-                if (g_dragTotal >= kDragPx || g_pDragged.load()) {
+                if (g_dragTotal >= dragPx || g_pDragged.load()) {
                     bool first = !g_pDragged.exchange(true);
                     if (da == 1 || da == 2) {      // pan: Scroll (1) frozen-cursor · Grab (2) cursor follows
                         if (da == 2 && first) g_grabWant.store(true);   // Grab shows the hand cursor
                         // Feed the drag through the smooth engine with a SHORT glide so the content
                         // tracks the hand tightly (a long glide balloons the pending distance and
                         // lags), and track velocity for the release coast. Drag down -> content down.
-                        double uv = dy * kDragPanUnits, uh = -dx * kDragPanUnits;
+                        double panSign = g_cfg.dragInvert ? -1.0 : 1.0;
+                        double uv = dy * kDragPanUnits * panSign, uh = -dx * kDragPanUnits * panSign;
                         LONGLONG t = nowTicks();
                         if (first) { g_dragVX = g_dragVY = 0; }
                         else { double dtm = ticksToMs(t - g_dragLastT);
@@ -1374,7 +1438,7 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
         { int da = g_pDragAction.load();
           // Coast only if the finger was still moving at release; holding still first
           // (stale velocity) should stop dead.
-          if (g_pDragged.load() && (da == 1 || da == 2) && ticksToMs(nowTicks() - g_dragLastT) < 40.0) {
+          if (g_cfg.dragInertia && g_pDragged.load() && (da == 1 || da == 2) && ticksToMs(nowTicks() - g_dragLastT) < 40.0) {
               std::lock_guard<std::mutex> lock(g_mutex);
               launchInertia(g_axV, g_dragVY, kInertiaCap);
               launchInertia(g_axH, g_dragVX, kInertiaCap);
@@ -1392,12 +1456,13 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
             act[2] = m ? m->tri : 0; cmb[2] = m ? m->keyT : 0; txt[2] = m ? m->txtT : L"";
         }
         LONGLONG now = nowTicks();
-        // Mac Mouse Fix ClickCycle: presses landing within kDblMs of each other raise the
+        int dblMs = cfgPick(kClickWinVals, g_cfg.clickWindow, 1);
+        // Mac Mouse Fix ClickCycle: presses landing within dblMs of each other raise the
         // click level. The level is capped by the highest one this button actually has
         // mapped, and AT that cap the action fires immediately — there is nothing higher
         // left to wait for. Below the cap we defer, because a further click may still come.
         int maxLevel = act[2] ? 3 : act[1] ? 2 : 1;
-        if (btn == g_lastClickBtn && ticksToMs(now - g_lastClickAt) <= kDblMs) {
+        if (btn == g_lastClickBtn && ticksToMs(now - g_lastClickAt) <= dblMs) {
             if (g_clickLevel < maxLevel) g_clickLevel++;
         } else g_clickLevel = 1;
         g_lastClickBtn = btn; g_lastClickAt = now;
@@ -1411,18 +1476,18 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
             // Publish the whole pending triple under g_mutex, arming `action` LAST, so the
             // anim thread can never observe a new action paired with an old deadline.
             std::lock_guard<std::mutex> lock(g_mutex);
-            g_pendDeadline.store(now + (LONGLONG)kDblMs * g_qpcFreq / 1000);
+            g_pendDeadline.store(now + (LONGLONG)dblMs * g_qpcFreq / 1000);
             g_pendCombo.store(c);
             g_pendText = t;
             g_pendAction.store(a);
-            wakeAnim();                        // the anim thread fires it after kDblMs
+            wakeAnim();                        // the anim thread fires it after dblMs
         }
         return 1;
     }
 
     case WM_MOUSEWHEEL:
     case WM_MOUSEHWHEEL: {
-        if (nowTicks() < g_touchpadUntil.load()) break;   // recent touchpad use -> already smooth, don't double-smooth
+        if (g_cfg.touchpadBypass && nowTicks() < g_touchpadUntil.load()) break;   // recent touchpad use -> already smooth, don't double-smooth
         bool  horizWheel = (wParam == WM_MOUSEHWHEEL);
         short delta      = (short)HIWORD(ms->mouseData);
         bool  ctrl       = GetAsyncKeyState(VK_CONTROL) & 0x8000;
@@ -1431,6 +1496,7 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
         // Modifier Keys page. Ctrl wins over Alt when both are down; 0 = leave the
         // modifier's native meaning alone (so Ctrl+wheel still zooms by default).
         int   modAct     = ctrl ? g_cfg.modCtrl : alt ? g_cfg.modAlt : 0;
+        double notchCap  = cfgPick(kNotchCapVals, g_cfg.notchCap, 1);
 
         int held = g_pBtn.load();                              // Click + Scroll gesture
         if (!held) {                                           // primary (left/right) held natively (not swallowed)
@@ -1441,9 +1507,9 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
             int sa; { std::lock_guard<std::mutex> lock(g_mutex); BtnMap* m = findMap(held); sa = m ? m->scroll : 0; }
             if (sa != 0) {
                 g_pScrolled.store(true);
-                if (sa == 1) { std::lock_guard<std::mutex> lock(g_mutex); double st = kStepBySpeed[g_cfg.speed] * kHSpeedMul[(g_cfg.hspeed >= 0 && g_cfg.hspeed < 3) ? g_cfg.hspeed : 1]; queueScroll(g_axH, (delta > 0 ? -st : st), st * kMaxNotchStack); }
+                if (sa == 1) { std::lock_guard<std::mutex> lock(g_mutex); int hdir = (delta > 0 ? -1 : 1); if (g_cfg.reverseHoriz) hdir = -hdir; double st = kStepBySpeed[g_cfg.speed] * kHSpeedMul[(g_cfg.hspeed >= 0 && g_cfg.hspeed < 3) ? g_cfg.hspeed : 1]; queueScroll(g_axH, hdir * st, st * notchCap); }
                 else if (sa == 2) { g_zoomDelta.fetch_add(delta); wakeAnim(); }
-                else if (sa == 3) { std::lock_guard<std::mutex> lock(g_mutex); int dir = delta > 0 ? 1 : -1; if (g_cfg.reverse) dir = -dir; double st = kStepBySpeed[g_cfg.speed] * kSwiftMul; queueScroll(g_axV, dir * st, st * kMaxNotchStack); }
+                else if (sa == 3) { std::lock_guard<std::mutex> lock(g_mutex); int dir = delta > 0 ? 1 : -1; if (g_cfg.reverse) dir = -dir; double st = kStepBySpeed[g_cfg.speed] * kSwiftMul; queueScroll(g_axV, dir * st, st * notchCap); }
                 return 1;
             }
         }
@@ -1494,15 +1560,15 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
         }
 
         int dir;   // shift-scroll emits vertical (the app flips it), so it uses the vertical direction
-        if (horizWheel || modAct == 3) dir = (delta > 0) ? 1 : -1;   // sideways: vertical reverse doesn't apply
-        else          { dir = (delta > 0) ? 1 : -1; if (g_cfg.reverse) dir = -dir; }
+        if (horizWheel || modAct == 3) { dir = (delta > 0) ? 1 : -1; if (g_cfg.reverseHoriz) dir = -dir; }
+        else                           { dir = (delta > 0) ? 1 : -1; if (g_cfg.reverse) dir = -dir; }
 
         double dist = dir * step * boost * hMul;
         if (modAct == 1)      dist *= kTurboFactor;     // Turbo
         else if (modAct == 2) dist *= kPreciseFactor;   // Precise
-        // backlog cap: at most 9 notches of *this size* owed, so accelerated
+        // backlog cap: at most `notchCap` notches of *this size* owed, so accelerated
         // scrolling isn't silently clipped (page must track the wheel)
-        double cap  = std::fabs(dist) * kMaxNotchStack;
+        double cap  = std::fabs(dist) * notchCap;
 
         {
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -1655,10 +1721,10 @@ static void AnimationLoop() {
 #endif
     HANDLE hrTimer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     LONGLONG prev = nowTicks();
-    const LONGLONG frameTicks = (LONGLONG)(g_qpcFreq / (double)kFrameHz);
     LONGLONG nextDue = 0;   // absolute QPC deadline of the next frame (0 = re-anchor)
 
     while (g_running.load()) {
+        const LONGLONG frameTicks = (LONGLONG)(g_qpcFreq / (double)cfgPick(kFrameHzVals, g_cfg.frameHz, 1));
         LONGLONG cur = nowTicks();
         double dt = ticksToMs(cur - prev) / 1000.0;
         prev = cur;
@@ -1687,7 +1753,8 @@ static void AnimationLoop() {
             if (GetTickCount64() >= cd) { g_copyDeadline.store(0); PerformButtonAction(2); }
         if (g_pBtn.load() && !g_pHoldFired.load() && !g_pScrolled.load() && !g_pDragged.load()) {   // hold
             int ha = g_pHoldAction.load();
-            if (ha && ticksToMs(cur - g_pDownAt.load()) >= kHoldMs) {
+            int holdMs = cfgPick(kHoldDelayVals, g_cfg.holdDelay, 1);
+            if (ha && ticksToMs(cur - g_pDownAt.load()) >= holdMs) {
                 g_pHoldFired.store(true);
                 if (isMouseBtnAction(ha)) { MouseBtnDown(ha); g_holdHeldBtn.store(ha); }  // press & hold until release
                 else { std::wstring t; { std::lock_guard<std::mutex> lock(g_mutex); t = g_pHoldText; }
@@ -1712,12 +1779,15 @@ static void AnimationLoop() {
 
         // shake-to-locate: smoothly zoom the cursor toward big / back to normal
         {
+            double shakeFac   = cfgPick(kShakeFactorVals, g_cfg.shakeFactor, 2);
+            double growRate   = cfgPick(kShakeGrowVals,   g_cfg.shakeGrowRate, 1);
+            double shrinkRate = cfgPick(kShakeShrinkVals, g_cfg.shakeShrinkRate, 1);
             bool wantBig  = g_cfg.shake && (g_bigUntil.load() > cur);
-            double target = wantBig ? kShakeFactor : 1.0;
-            double rate   = (target > g_shakeScale) ? kShakeGrowRate : kShakeShrinkRate;
+            double target = wantBig ? shakeFac : 1.0;
+            double rate   = (target > g_shakeScale) ? growRate : shrinkRate;
             g_shakeScale += (target - g_shakeScale) * (1.0 - std::exp(-rate * dt));
-            if (wantBig  && g_shakeScale > kShakeFactor - 0.03) g_shakeScale = kShakeFactor;
-            if (!wantBig && g_shakeScale < 1.03)                g_shakeScale = 1.0;
+            if (wantBig  && g_shakeScale > shakeFac - 0.03) g_shakeScale = shakeFac;
+            if (!wantBig && g_shakeScale < 1.03)            g_shakeScale = 1.0;
 
             if (g_shakeScale <= 1.0) {
                 if (g_cursorBig) { FreeShakeBase(); ReassertCursors(); g_cursorBig = false; g_othersBig = false; g_lastShakePx = 0; }
@@ -1729,10 +1799,10 @@ static void AnimationLoop() {
                     HCURSOR c = MakeScaledCursor(g_shakeBase[0], g_shakeScale);
                     if (c) SetSystemCursor(c, kThemeRoles[0].ocr);
                 }
-                if (!g_othersBig && g_shakeScale > kShakeFactor * 0.5) {   // other roles scaled once
+                if (!g_othersBig && g_shakeScale > shakeFac * 0.5) {   // other roles scaled once
                     for (int i = 1; i < kNumRoles; i++) {
                         if (kThemeRoles[i].anim || !g_shakeBase[i]) continue;
-                        HCURSOR c = MakeScaledCursor(g_shakeBase[i], kShakeFactor);
+                        HCURSOR c = MakeScaledCursor(g_shakeBase[i], shakeFac);
                         if (c) SetSystemCursor(c, kThemeRoles[i].ocr);
                     }
                     g_othersBig = true;
@@ -1928,15 +1998,20 @@ static const int CONTENT_TOP = 72, CONTENT_BOT = WIN_H - 40;   // vertical band 
 
 static int* toggleCfg(int id) {
     switch (id) {
-    case ID_ENABLE:  return &g_cfg.enabled;
-    case ID_REVERSE: return &g_cfg.reverse;
-    case ID_HORIZ:   return &g_cfg.horizontal;
-    case ID_SHIFTH:  return &g_cfg.shiftHoriz;
-    case ID_GESTURE: return &g_cfg.gestures;
-    case ID_NOACCEL: return &g_cfg.noAccel;
-    case ID_SHAKE:   return &g_cfg.shake;
-    case ID_STARTUP: return &g_cfg.startup;
-    case ID_AUTOUPD: return &g_cfg.autoUpdate;
+    case ID_ENABLE:           return &g_cfg.enabled;
+    case ID_REVERSE:          return &g_cfg.reverse;
+    case ID_HORIZ:            return &g_cfg.horizontal;
+    case ID_SHIFTH:           return &g_cfg.shiftHoriz;
+    case ID_GESTURE:          return &g_cfg.gestures;
+    case ID_NOACCEL:          return &g_cfg.noAccel;
+    case ID_SHAKE:            return &g_cfg.shake;
+    case ID_STARTUP:          return &g_cfg.startup;
+    case ID_AUTOUPD:          return &g_cfg.autoUpdate;
+    case ID_ADV_TOUCHPAD:     return &g_cfg.touchpadBypass;
+    case ID_ADV_REVH:         return &g_cfg.reverseHoriz;
+    case ID_ADV_DRAG_INERTIA: return &g_cfg.dragInertia;
+    case ID_ADV_DRAG_INV:     return &g_cfg.dragInvert;
+    case ID_ADV_HOTKEY:       return &g_cfg.hotkey;
     }
     return nullptr;
 }
@@ -1973,6 +2048,18 @@ static bool ddInfo(int id, DdInfo& d) {
     case ID_ACCEL:  d.val = &g_cfg.accel;      d.opts = ac; d.n = 4; return true;
     case ID_SIZE:   d.val = &g_cfg.size;       d.opts = kSizeNames;     d.n = 4; return true;
     case ID_THEME:  d.theme = true; return true;
+    case ID_ADV_HZ:           d.val = &g_cfg.frameHz;           d.opts = kFrameHzNames;     d.n = 4; return true;
+    case ID_ADV_CAP:          d.val = &g_cfg.notchCap;          d.opts = kNotchCapNames;    d.n = 3; return true;
+    case ID_ADV_DRAG_PX:      d.val = &g_cfg.dragThreshold;     d.opts = kDragPxNames;      d.n = 3; return true;
+    case ID_ADV_CLICK_MS:     d.val = &g_cfg.clickWindow;       d.opts = kClickWinNames;    d.n = 3; return true;
+    case ID_ADV_HOLD_MS:      d.val = &g_cfg.holdDelay;         d.opts = kHoldDelayNames;   d.n = 3; return true;
+    case ID_ADV_SHAKE_FAC:    d.val = &g_cfg.shakeFactor;       d.opts = kShakeFactorNames; d.n = 5; return true;
+    case ID_ADV_SHAKE_DX:     d.val = &g_cfg.shakeMinDx;        d.opts = kShakeMinDxNames;  d.n = 4; return true;
+    case ID_ADV_SHAKE_WIN:    d.val = &g_cfg.shakeWindowMs;     d.opts = kShakeWinNames;    d.n = 4; return true;
+    case ID_ADV_SHAKE_REV:    d.val = &g_cfg.shakeMinReversals; d.opts = kShakeRevNames;    d.n = 4; return true;
+    case ID_ADV_SHAKE_HOLD:   d.val = &g_cfg.shakeHoldMs;       d.opts = kShakeHoldNames;   d.n = 5; return true;
+    case ID_ADV_SHAKE_GROW:   d.val = &g_cfg.shakeGrowRate;     d.opts = kShakeGrowNames;   d.n = 4; return true;
+    case ID_ADV_SHAKE_SHRINK: d.val = &g_cfg.shakeShrinkRate;   d.opts = kShakeShrinkNames; d.n = 4; return true;
     }
     return false;
 }
@@ -2106,29 +2193,60 @@ static std::wstring InputText(const wchar_t* title, const std::wstring& init) {
 // one registered button at a time via a selector), so we only ever show/hide the
 // current page's controls — nothing moves, so there is nothing to flicker.
 // Content scroll (only ever non-zero when a page is taller than the window can grow).
-static int g_scrollY = 0, g_scrollMax = 0;
+static int g_scrollY = 0, g_scrollTargetY = 0, g_scrollMax = 0;
 
-static void relayout(HWND h) {
+static bool rowActive(const UiRow& r) {
+    return r.page == g_page && (g_page != PAGE_ADV || r.card < 0 || r.card == g_advTab);
+}
+
+static void relayout(HWND h, bool scrollOnly = false) {
     // Child controls are real windows, so the paint-side clip region does not contain
     // them: one that scrolls past the top would float over the page title. Hide any
     // control not fully inside the content band instead.
+    bool clipBand = (g_scrollY > 0 || g_scrollMax > 0);
     int bandTop = P(CONTENT_TOP) - P(6), bandBot = INT_MAX;
-    if (g_scrollY && h) { RECT cr; GetClientRect(h, &cr); bandBot = cr.bottom - P(30); }
+    RECT cr = {};
+    if (h) GetClientRect(h, &cr);
+    if (clipBand && h) bandBot = cr.bottom - P(30);
+
+    HDWP hdwp = BeginDeferWindowPos((int)g_rows.size());
     for (auto& r : g_rows) {
-        bool vis = (r.page == g_page);
+        bool act = rowActive(r);
         int y = r.cy - g_scrollY;
-        if (vis) SetWindowPos(r.ctrl, nullptr, r.cx, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        if (vis && g_scrollY && (y < bandTop || y + r.ch > bandBot)) vis = false;
-        ShowWindow(r.ctrl, vis ? SW_SHOW : SW_HIDE);
+        bool vis = act && (!clipBand || (y >= bandTop && y + r.ch <= bandBot));
+        bool wasVis = (IsWindowVisible(r.ctrl) != FALSE);
+        if (vis && hdwp) {
+            UINT fl = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | (wasVis ? 0 : SWP_SHOWWINDOW);
+            hdwp = DeferWindowPos(hdwp, r.ctrl, nullptr, r.cx, y, 0, 0, fl);
+        } else if (!vis && wasVis && hdwp) {
+            hdwp = DeferWindowPos(hdwp, r.ctrl, nullptr, 0, 0, 0, 0,
+                                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW);
+        } else if (vis != wasVis) {
+            if (vis) SetWindowPos(r.ctrl, nullptr, r.cx, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            ShowWindow(r.ctrl, vis ? SW_SHOW : SW_HIDE);
+        } else if (vis) {
+            SetWindowPos(r.ctrl, nullptr, r.cx, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
     }
-    if (h) InvalidateRect(h, nullptr, TRUE);
+    if (hdwp) EndDeferWindowPos(hdwp);
+    if (h) {
+        if (scrollOnly) {
+            RECT band = { P(SB_W), P(CONTENT_TOP) - P(6), cr.right, cr.bottom - P(30) };
+            InvalidateRect(h, &band, FALSE);
+        } else {
+            InvalidateRect(h, nullptr, FALSE);
+        }
+    }
 }
 static void ShowPage(int p) {
-    if (p != g_page) g_scrollY = 0;                        // a fresh page starts at the top
+    if (p != g_page) {
+        g_scrollY = g_scrollTargetY = 0;                   // a fresh page starts at the top
+        if (g_wnd) KillTimer(g_wnd, TIMER_SCROLL);
+    }
     g_page = p;
     if (!g_wnd) { relayout(g_wnd); return; }
     int mb = 0;                                            // deepest visible control on this page
-    for (auto& r : g_rows) if (r.page == p) { int b = r.top + r.h; if (b > mb) mb = b; }
+    for (auto& r : g_rows) if (rowActive(r)) { int b = r.top + r.h; if (b > mb) mb = b; }
     int wantClient = mb + P(48);                           // leave room for the footer line
     if (wantClient < P(WIN_H)) wantClient = P(WIN_H);      // never shrink below the base height
 
@@ -2146,21 +2264,21 @@ static void ShowPage(int p) {
     if (wantClient > maxClient) wantClient = maxClient;
     g_scrollMax = content - wantClient; if (g_scrollMax < 0) g_scrollMax = 0;
     if (g_scrollY > g_scrollMax) g_scrollY = g_scrollMax;
-    relayout(g_wnd);
-    int nc = (wr.bottom - wr.top) - (cr.bottom - cr.top);  // title bar + borders
+    if (g_scrollTargetY > g_scrollMax) g_scrollTargetY = g_scrollMax;
     int wantWin = wantClient + ncH;
     if (wr.bottom - wr.top != wantWin)
         SetWindowPos(g_wnd, nullptr, 0, 0, wr.right - wr.left, wantWin, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    relayout(g_wnd);
 }
 
-// Scroll the content band (only possible when g_scrollMax > 0 — see ShowPage).
+// Smoothly scroll the content band toward g_scrollTargetY (when g_scrollMax > 0).
 static void scrollContent(HWND h, int dy) {
     if (g_scrollMax <= 0) return;
-    int ny = g_scrollY + dy;
-    if (ny < 0) ny = 0; else if (ny > g_scrollMax) ny = g_scrollMax;
-    if (ny == g_scrollY) return;
-    g_scrollY = ny;
-    relayout(h);
+    int nt = g_scrollTargetY + dy;
+    if (nt < 0) nt = 0; else if (nt > g_scrollMax) nt = g_scrollMax;
+    if (nt == g_scrollTargetY && g_scrollY == g_scrollTargetY) return;
+    g_scrollTargetY = nt;
+    SetTimer(h, TIMER_SCROLL, 12, nullptr);
 }
 
 static Gdiplus::Color gpc(COLORREF c);
@@ -2249,6 +2367,7 @@ static const wchar_t* cardHeader(int page, int card) {
     case 1: return card == 0 ? L"Movement" : card == 1 ? L"Find the cursor" : L"Appearance";
     case 3: return card == 0 ? L"Wheel modifiers" : L"Gestures";
     case 4: return card == 0 ? L"Startup" : L"Apps to ignore";
+    case 5: return card == 0 ? L"Scrolling engine" : card == 1 ? L"Buttons & drag" : card == 2 ? L"Shake to locate" : L"System";
     }
     return nullptr;
 }
@@ -2407,15 +2526,46 @@ static void BuildControls(HWND hwnd) {
         { 3, 1, 0, ID_GESTURE, L"Click gestures",                     L"Alt-click selects a word; hold C and drag to copy" },
         { 4, 0, 0, ID_STARTUP, L"Launch when Windows starts",         L"Run smooly automatically after you sign in" },
         { 4, 0, 0, ID_AUTOUPD, L"Check for updates automatically",    L"Look for a new version after you sign in" },
+        { 5, 0, 0, ID_ADV_TOUCHPAD,     L"Pass through precision touchpad", L"Leave touchpad gestures native instead of double-smoothing" },
+        { 5, 0, 0, ID_ADV_REVH,         L"Reverse horizontal scrolling",    L"Flip tilt wheel, Shift+wheel, and sideways scroll direction" },
+        { 5, 0, 1, ID_ADV_HZ,           L"Animation frame rate",            L"Higher rates suit 144+ Hz displays; 60 Hz saves battery" },
+        { 5, 0, 1, ID_ADV_CAP,          L"Scroll backlog limit",            L"Maximum queued wheel notches allowed to stack" },
+        { 5, 1, 0, ID_ADV_DRAG_INERTIA, L"Drag-pan coasting (inertia)",     L"Keep gliding briefly after releasing a pan or grab drag" },
+        { 5, 1, 0, ID_ADV_DRAG_INV,     L"Invert drag-pan direction",       L"Flip content direction when dragging to scroll or grab" },
+        { 5, 1, 1, ID_ADV_DRAG_PX,      L"Drag deadzone",                   L"Pointer travel before a held button enters drag mode" },
+        { 5, 1, 1, ID_ADV_CLICK_MS,     L"Double-click window",             L"Max gap between presses for double or triple clicks" },
+        { 5, 1, 1, ID_ADV_HOLD_MS,      L"Hold trigger delay",              L"How long to hold a button before its Hold action fires" },
+        { 5, 2, 1, ID_ADV_SHAKE_FAC,    L"Shake zoom size",                 L"How large the cursor grows when shaken" },
+        { 5, 2, 1, ID_ADV_SHAKE_DX,     L"Shake move threshold",            L"Minimum horizontal travel per movement to count" },
+        { 5, 2, 1, ID_ADV_SHAKE_WIN,    L"Shake time window",               L"Time window in which direction flips must occur" },
+        { 5, 2, 1, ID_ADV_SHAKE_REV,    L"Shake reversals to trigger",      L"Number of back-and-forth flips needed to enlarge" },
+        { 5, 2, 1, ID_ADV_SHAKE_HOLD,   L"Shake hold duration",             L"How long the cursor stays enlarged after wiggling" },
+        { 5, 2, 1, ID_ADV_SHAKE_GROW,   L"Shake grow speed",                L"Ease-in speed when enlarging the cursor" },
+        { 5, 2, 1, ID_ADV_SHAKE_SHRINK, L"Shake shrink speed",              L"Ease-out speed returning to normal size" },
+        { 5, 3, 0, ID_ADV_HOTKEY,       L"Global settings hotkey (Ctrl+Alt+S)", L"Disable if Ctrl+Alt+S conflicts with another app" },
+        { 5, 3, 8, ID_ADV_RESET,        L"Reset advanced settings",         L"Restore all Advanced options to defaults" },
     };
 
     int py[kNumPages], lastCard[kNumPages];
     for (int i = 0; i < kNumPages; i++) { py[i] = P(CONTENT_TOP); lastCard[i] = -1; }
 
+    {   // Advanced page sub-section pills (keeps every sub-tab fitting inside WIN_H without scrolling)
+        static const wchar_t* advNames[4] = { L"Scrolling", L"Buttons & Drag", L"Shake to Locate", L"System" };
+        static const int      advW[4]     = { 92, 124, 128, 84 };
+        int px = P(SB_W + 28), pyPill = P(78), ph = P(34);
+        for (int i = 0; i < 4; i++) {
+            int pw = P(advW[i]);
+            HWND c = makeOwnerBtn(hwnd, ID_ADV_TAB_BASE + i, px, pyPill, pw, ph);
+            g_rows.push_back({ PAGE_ADV, -2, 6, pyPill, ph, px, pyPill, ph, c, advNames[i] });
+            px += pw + P(8);
+        }
+    }
+
     for (auto& d : defs) {
         int& y = py[d.page];
         if (d.card != lastCard[d.page]) {
-            if (lastCard[d.page] != -1) y += P(CARD_GAP);
+            if (d.page == PAGE_ADV) y = P(118);   // each Advanced sub-tab starts cleanly below the pill bar
+            else if (lastCard[d.page] != -1) y += P(CARD_GAP);
             if (cardHeader(d.page, d.card)) y += P(22);
             y += P(8);
             lastCard[d.page] = d.card;
@@ -2592,10 +2742,12 @@ static void ApplyGrabCursor() {
 static void ReleaseGrabCursor() {
     ReassertCursors();   // reload the theme scheme + reapply the chosen size
 }
+static HBRUSH cardBrush() { static HBRUSH br = CreateSolidBrush(C_CARD); return br; }
+
 static void drawToggle(const DRAWITEMSTRUCT* d) {
     HDC dc = d->hDC; RECT rc = d->rcItem;
     int* v = toggleCfg(d->CtlID); bool on = v && *v;
-    HBRUSH bg = CreateSolidBrush(C_CARD); FillRect(dc, &rc, bg); DeleteObject(bg);
+    FillRect(dc, &rc, cardBrush());
     int h = rc.bottom - rc.top;
     fillRound(dc, rc, h, on ? C_ACCENT : C_KNOB);
     int kr = h / 2 - P(3), cy = (rc.top + rc.bottom) / 2;
@@ -2605,7 +2757,7 @@ static void drawToggle(const DRAWITEMSTRUCT* d) {
 }
 static void drawDropdown(const DRAWITEMSTRUCT* d) {
     HDC dc = d->hDC; RECT rc = d->rcItem;
-    HBRUSH bg = CreateSolidBrush(C_CARD); FillRect(dc, &rc, bg); DeleteObject(bg);
+    FillRect(dc, &rc, cardBrush());
     fillRound(dc, rc, P(12), C_CARD2); strokeRound(dc, rc, P(12), C_LINE, 1.0f);
     SetBkMode(dc, TRANSPARENT);
     std::wstring t = ddText(d->CtlID);
@@ -2619,35 +2771,42 @@ static void drawDropdown(const DRAWITEMSTRUCT* d) {
 }
 static void drawRemove(const DRAWITEMSTRUCT* d) {
     HDC dc = d->hDC; RECT rc = d->rcItem;
-    HBRUSH bg = CreateSolidBrush(C_CARD); FillRect(dc, &rc, bg); DeleteObject(bg);
+    FillRect(dc, &rc, cardBrush());
     fillRound(dc, rc, P(12), C_CARD2); strokeRound(dc, rc, P(12), C_LINE, 1.0f);
     SetBkMode(dc, TRANSPARENT); SetTextColor(dc, C_DANGER);
     SelectObject(dc, g_font);
     DrawTextW(dc, L"Remove", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
-static void drawActionBtn(const DRAWITEMSTRUCT* d) {   // neutral pill action (e.g. "Add an app…")
+static void drawActionBtn(const DRAWITEMSTRUCT* d) {   // neutral pill action (e.g. "Add an app…" or "Reset")
     HDC dc = d->hDC; RECT rc = d->rcItem;
-    HBRUSH bg = CreateSolidBrush(C_CARD); FillRect(dc, &rc, bg); DeleteObject(bg);
+    FillRect(dc, &rc, cardBrush());
     fillRound(dc, rc, P(12), C_CARD2); strokeRound(dc, rc, P(12), C_LINE, 1.0f);
-    SetBkMode(dc, TRANSPARENT); SetTextColor(dc, C_TEXT);
+    SetBkMode(dc, TRANSPARENT);
+    bool isReset = (d->CtlID == ID_ADV_RESET);
+    SetTextColor(dc, isReset ? C_DANGER : C_TEXT);
     SelectObject(dc, g_font);
-    DrawTextW(dc, L"Add…", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(dc, isReset ? L"Reset" : L"Add\u2026", -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
-static void drawSelPill(const DRAWITEMSTRUCT* d) {   // Buttons-page selector tab
+static void drawSelPill(const DRAWITEMSTRUCT* d) {   // Buttons / Advanced selector tab
     HDC dc = d->hDC; RECT rc = d->rcItem;
-    bool sel = (int)d->CtlID - ID_SEL_BASE == g_selBtn;
-    HBRUSH bg = CreateSolidBrush(C_BG); FillRect(dc, &rc, bg); DeleteObject(bg);
+    bool isAdv = ((int)d->CtlID >= ID_ADV_TAB_BASE && (int)d->CtlID < ID_ADV_TAB_BASE + 4);
+    bool sel = isAdv ? ((int)d->CtlID - ID_ADV_TAB_BASE == g_advTab) : ((int)d->CtlID - ID_SEL_BASE == g_selBtn);
+    static HBRUSH brBg = CreateSolidBrush(C_BG);
+    FillRect(dc, &rc, brBg);
     int pr = rc.bottom - rc.top;
     fillRound(dc, rc, pr, sel ? C_SELBG : C_CARD2); strokeRound(dc, rc, pr, C_LINE, 1.0f);
     std::wstring lbl; for (auto& r : g_rows) if (r.ctrl == d->hwndItem) { lbl = r.label; break; }
     COLORREF fg = sel ? C_TEXT : C_TEXT2;
-    int mi = (int)d->CtlID - ID_SEL_BASE;                  // which registered button this pill is
-    int btn = (mi >= 0 && mi < (int)g_maps.size()) ? g_maps[mi].button : 0;
-    int gsz = P(16);                                       // "Mouse Icons" pack glyph on the pill
-    drawSvg(dc, rc.left + P(12), (rc.top + rc.bottom - gsz) / 2, gsz, fg, mouseGlyphFor(btn), 1.6, false);
+    RECT tr = rc;
+    if (!isAdv) {
+        int mi = (int)d->CtlID - ID_SEL_BASE;              // which registered button this pill is
+        int btn = (mi >= 0 && mi < (int)g_maps.size()) ? g_maps[mi].button : 0;
+        int gsz = P(16);                                   // "Mouse Icons" pack glyph on the pill
+        drawSvg(dc, rc.left + P(12), (rc.top + rc.bottom - gsz) / 2, gsz, fg, mouseGlyphFor(btn), 1.6, false);
+        tr.left += P(20);                                  // center the label in the space beside the glyph
+    }
     SetBkMode(dc, TRANSPARENT); SelectObject(dc, g_font);
     SetTextColor(dc, fg);
-    RECT tr = rc; tr.left += P(20);                        // center the label in the space beside the glyph
     DrawTextW(dc, lbl.c_str(), -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 }
 static const SvgIcon* linkIcon(int id) {
@@ -2871,11 +3030,33 @@ static void drawAbout(HDC dc, int cardL, int cardR) {
     TextOutW(dc, cardL, P(322), L"Support & links", 15);
     // Website / GitHub / Email are flat child rows; each draws its own top hairline.
 }
+static HDC     g_bufDc = nullptr;
+static HBITMAP g_bufBmp = nullptr, g_bufOld = nullptr;
+static int     g_bufW = 0, g_bufH = 0;
+
+static void freeBackbuffer() {
+    if (g_bufDc) {
+        if (g_bufOld) SelectObject(g_bufDc, g_bufOld);
+        if (g_bufBmp) DeleteObject(g_bufBmp);
+        DeleteDC(g_bufDc);
+    }
+    g_bufDc = nullptr; g_bufBmp = nullptr; g_bufOld = nullptr; g_bufW = g_bufH = 0;
+}
+static HDC ensureBackbuffer(HDC ref, int w, int h) {
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (g_bufDc && w == g_bufW && h == g_bufH) return g_bufDc;
+    freeBackbuffer();
+    g_bufDc  = CreateCompatibleDC(ref);
+    g_bufBmp = CreateCompatibleBitmap(ref, w, h);
+    g_bufOld = (HBITMAP)SelectObject(g_bufDc, g_bufBmp);
+    g_bufW = w; g_bufH = h;
+    return g_bufDc;
+}
+
 static void PaintWindow(HWND hwnd, HDC hdc) {
     RECT cr; GetClientRect(hwnd, &cr);
-    HDC dc = CreateCompatibleDC(hdc);
-    HBITMAP bmp = CreateCompatibleBitmap(hdc, cr.right, cr.bottom);
-    HGDIOBJ ob = SelectObject(dc, bmp);
+    HDC dc = ensureBackbuffer(hdc, cr.right, cr.bottom);
     SetBkMode(dc, TRANSPARENT);
 
     FillRect(dc, &cr, g_brBg);
@@ -2917,11 +3098,15 @@ static void PaintWindow(HWND hwnd, HDC hdc) {
         RECT af = { cardL, cr.bottom - P(28), cardR, cr.bottom - P(8) };
         DrawTextW(dc, L"Closing this window keeps smooly running in the tray.", -1, &af, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         BitBlt(hdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
-        SelectObject(dc, ob); DeleteObject(bmp); DeleteDC(dc);
         return;
     }
     auto isRow = [](const UiRow& r) { return r.kind != 4 && r.kind != 6; };   // capture/selector are standalone
+    bool clipBand = (g_scrollY > 0 || g_scrollMax > 0);
+    int visTop = clipBand ? (g_scrollY + P(CONTENT_TOP) - P(30)) : INT_MIN;
+    int visBot = clipBand ? (g_scrollY + cr.bottom - P(24))      : INT_MAX;
+
     auto drawCard = [&](int card, int top, int bot) {
+        if (clipBand && (bot < visTop || (top - P(24)) > visBot)) return;
         if (const wchar_t* hdr = cardHeader(g_page, card)) {
             SelectObject(dc, g_fontSmall); SetTextColor(dc, C_TEXT2);
             TextOutW(dc, cardL + P(4), top - P(20), hdr, lstrlenW(hdr));
@@ -2932,9 +3117,7 @@ static void PaintWindow(HWND hwnd, HDC hdc) {
     // scrolls the whole content band. Clip it to that band first, or rows scrolled off
     // the top would paint over the page title (and off the bottom over the footer).
     HRGN clip = nullptr;
-    if (g_scrollY) {
-        // Band top sits below the page subtitle (drawn at P(47), ~P(65) tall) and above
-        // the first card's section header (P(CONTENT_TOP) + P(22) + P(8) - P(8) - P(20)).
+    if (clipBand) {
         clip = CreateRectRgn(P(SB_W), P(CONTENT_TOP) - P(6), cr.right, cr.bottom - P(30));
         SelectClipRgn(dc, clip);
     }
@@ -2942,7 +3125,7 @@ static void PaintWindow(HWND hwnd, HDC hdc) {
     if (g_scrollY) SetViewportOrgEx(dc, 0, -g_scrollY, &vpOrg);
 
     int curCard = -999, top = 0, bot = 0;
-    for (auto& r : g_rows) if (r.page == g_page && isRow(r)) {
+    for (auto& r : g_rows) if (rowActive(r) && isRow(r)) {
         if (r.card != curCard) { if (curCard != -999) drawCard(curCard, top, bot); curCard = r.card; top = r.top - P(8); }
         bot = r.top + r.h + P(8);
     }
@@ -2950,15 +3133,17 @@ static void PaintWindow(HWND hwnd, HDC hdc) {
 
     curCard = -999;
     HPEN line = CreatePen(PS_SOLID, 1, C_LINE);
-    for (auto& r : g_rows) if (r.page == g_page && isRow(r)) {
+    for (auto& r : g_rows) if (rowActive(r) && isRow(r)) {
         int ly = r.top;
-        if (r.card == curCard) {
+        bool sameCard = (r.card == curCard);
+        curCard = r.card;
+        if (clipBand && ((ly + r.h) < visTop || ly > visBot)) continue;
+        if (sameCard) {
             HGDIOBJ op = SelectObject(dc, line);
             MoveToEx(dc, cardL + P(20), ly, nullptr); LineTo(dc, cardR - P(16), ly);
             SelectObject(dc, op);
         }
-        curCard = r.card;
-        int ctlW = r.kind == 0 ? P(46) : r.kind == 1 ? P(194) : r.kind == 5 ? P(120) : P(250);
+        int ctlW = r.kind == 0 ? P(46) : r.kind == 1 ? P(194) : (r.kind == 5 || r.kind == 8) ? P(120) : P(250);
         int lx = cardL + P(20), lrR = cardR - ctlW - P(32);
         if (!r.desc.empty()) {
             RECT l1 = { lx, ly + P(10), lrR, ly + P(30) };
@@ -2983,7 +3168,12 @@ static void PaintWindow(HWND hwnd, HDC hdc) {
     DrawTextW(dc, L"Closing this window keeps smooly running in the tray.", -1, &fr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     BitBlt(hdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, ob); DeleteObject(bmp); DeleteDC(dc);
+}
+
+static void SyncHotkey(HWND hwnd) {
+    UnregisterHotKey(hwnd, 1);
+    if (g_cfg.hotkey)
+        RegisterHotKey(hwnd, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');   // always-available escape to open settings
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -3042,9 +3232,24 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (g_hoverItem != -1) { g_hoverItem = -1; RECT s = { 0, 0, P(SB_W), 10000 }; InvalidateRect(hwnd, &s, TRUE); }
         return 0;
 
-    case WM_MOUSEWHEEL:   // only does anything when the page couldn't fit the monitor
-        scrollContent(hwnd, -((short)HIWORD(wParam) / WHEEL_DELTA) * P(ROW_H));
+    case WM_MOUSEWHEEL: { // only does anything when the page couldn't fit the monitor
+        int delta = (short)HIWORD(wParam);
+        scrollContent(hwnd, -MulDiv(delta, P(ROW_H), WHEEL_DELTA));
         return 0;
+    }
+
+    case WM_TIMER:
+        if (wParam == TIMER_SCROLL) {
+            int diff = g_scrollTargetY - g_scrollY;
+            if (diff == 0) { KillTimer(hwnd, TIMER_SCROLL); return 0; }
+            int step = (diff > 0) ? ((diff + 2) / 3) : ((diff - 2) / 3);
+            if (step == 0) step = (diff > 0) ? 1 : -1;
+            g_scrollY += step;
+            relayout(hwnd, true);
+            if (g_scrollY == g_scrollTargetY) KillTimer(hwnd, TIMER_SCROLL);
+            return 0;
+        }
+        break;
 
     case WM_HSCROLL:
         if ((HWND)lParam == GetDlgItem(hwnd, ID_PSPEED)) {
@@ -3111,12 +3316,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             return 0;
         }
+        if (id >= ID_ADV_TAB_BASE && id < ID_ADV_TAB_BASE + 4) { // pick Advanced sub-section
+            int tab = id - ID_ADV_TAB_BASE;
+            if (tab != g_advTab) {
+                g_advTab = tab;
+                for (int i = 0; i < 4; i++) InvalidateRect(GetDlgItem(hwnd, ID_ADV_TAB_BASE + i), nullptr, FALSE);
+                ShowPage(PAGE_ADV);
+            }
+            return 0;
+        }
+        if (id == ID_ADV_RESET) {
+            { std::lock_guard<std::mutex> lock(g_mutex); ResetAdvancedConfig(); }
+            SyncHotkey(hwnd);
+            for (const auto& r : g_rows)
+                if (r.page == PAGE_ADV && r.ctrl) InvalidateRect(r.ctrl, nullptr, FALSE);
+            SaveConfig();
+            return 0;
+        }
         if (int* v = toggleCfg(id)) {
             { std::lock_guard<std::mutex> lock(g_mutex); *v = !*v; }
             HWND tw = GetDlgItem(hwnd, id);
             InvalidateRect(tw, nullptr, FALSE); UpdateWindow(tw);   // repaint the new state NOW, before any disk/registry I/O
-            if (id == ID_NOACCEL) ApplyNoAccel(*v);
-            if (id == ID_STARTUP) SetStartup(*v);
+            if (id == ID_NOACCEL)    ApplyNoAccel(*v);
+            if (id == ID_STARTUP)    SetStartup(*v);
+            if (id == ID_ADV_HOTKEY) SyncHotkey(hwnd);
             SaveConfig();
             return 0;
         }
@@ -3149,7 +3372,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
 
     case WM_INPUT:                 // a touchpad HID report arrived -> mark the touchpad recently active
-        g_touchpadUntil.store(nowTicks() + (LONGLONG)kTouchpadWindowMs * g_qpcFreq / 1000);
+        if (g_cfg.touchpadBypass)
+            g_touchpadUntil.store(nowTicks() + (LONGLONG)kTouchpadWindowMs * g_qpcFreq / 1000);
         return DefWindowProcW(hwnd, msg, wParam, lParam);   // must clean up the raw-input buffer
 
     case WM_CLOSE:                 // keep running in the tray instead of quitting
@@ -3161,6 +3385,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
 
     case WM_DESTROY:
+        KillTimer(hwnd, TIMER_SCROLL);
+        freeBackbuffer();
         Shell_NotifyIconW(NIM_DELETE, &g_nid);
         PostQuitMessage(0);
         return 0;
@@ -3281,7 +3507,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR lpCmd, int) {
                           nullptr, nullptr, hInst, nullptr);
     BOOL dark = TRUE;
     DwmSetWindowAttribute(g_wnd, 20, &dark, sizeof(dark));   // dark title bar (DWMWA_USE_IMMERSIVE_DARK_MODE)
-    RegisterHotKey(g_wnd, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');   // always-available escape to open settings
+    SyncHotkey(g_wnd);
 
     // Raw Input on the precision-touchpad HID collection: any report = the touchpad is in use,
     // so its (already-smooth) scroll is passed through instead of being double-smoothed.

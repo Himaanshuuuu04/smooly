@@ -27,7 +27,32 @@ struct Config {
     // completely alone — no smoothing, no button remaps. Games and anything with its own
     // raw-input handling want the untouched hardware wheel.
     std::vector<std::wstring> exclude;
+
+    // Advanced settings (persisted under [advanced] in config.ini).
+    int touchpadBypass    = 1; // 1 = pass precision touchpad wheel events through untouched
+    int reverseHoriz      = 0; // 1 = invert horizontal (tilt / Shift / Alt) scroll direction
+    int frameHz           = 1; // 0=60Hz, 1=120Hz, 2=144Hz, 3=240Hz
+    int notchCap          = 1; // 0=4, 1=9, 2=18 queued notch equivalents
+    int dragInertia       = 1; // 1 = coast after releasing Scroll/Grab drag
+    int dragInvert        = 0; // 1 = invert Scroll/Grab drag-pan direction
+    int dragThreshold     = 0; // 0=6px, 1=12px, 2=20px drag engagement deadzone
+    int clickWindow       = 1; // 0=180ms, 1=260ms, 2=380ms double/triple click window
+    int holdDelay         = 1; // 0=160ms, 1=220ms, 2=350ms hold trigger delay
+    int shakeFactor       = 2; // 0=1.8x, 1=2.4x, 2=2.9x, 3=3.5x, 4=4.5x
+    int shakeMinDx        = 1; // 0=3px, 1=6px, 2=12px, 3=20px
+    int shakeWindowMs     = 1; // 0=350ms, 1=600ms, 2=850ms, 3=1100ms
+    int shakeMinReversals = 1; // 0=4, 1=6, 2=8, 3=10
+    int shakeHoldMs       = 1; // 0=50ms, 1=100ms, 2=250ms, 3=500ms, 4=1000ms
+    int shakeGrowRate     = 1; // 0=10/s, 1=22/s, 2=35/s, 3=50/s
+    int shakeShrinkRate   = 1; // 0=6/s, 1=15/s, 2=25/s, 3=40/s
+    int hotkey            = 1; // 1 = register global Ctrl+Alt+S settings shortcut
 };
+
+template <typename T, size_t N>
+inline T cfgPick(const T (&arr)[N], int idx, int defIdx) {
+    if (idx >= 0 && idx < (int)N) return arr[idx];
+    return arr[defIdx];
+}
 
 static const int kMaxExclusions = 16;  // the page grows to fit, then scrolls (see ShowPage)
 
@@ -100,8 +125,8 @@ static const double         kSizeScale[4] = { 0.72,     1.0,        1.4,      1.
 static const double kShakeFactor       = 2.9;   // how many times bigger the cursor gets
 static const int    kShakeMinDx        = 6;     // px of horizontal travel that counts as a move
 static const int    kShakeWindowMs     = 600;   // reversals must land within this window
-static const int    kShakeMinReversals = 3;     // direction flips needed to trigger
-static const int    kShakeHoldMs       = 900;   // stay big this long after the last wiggle
+static const int    kShakeMinReversals = 6;     // direction flips needed to trigger
+static const int    kShakeHoldMs       = 100;   // stay big this long after the last wiggle
 static const double kShakeGrowRate     = 22.0;  // ease-in speed of the zoom (per second)
 static const double kShakeShrinkRate   = 15.0;  // ease-out speed back to normal (per second)
 
@@ -155,3 +180,40 @@ static const double kTurboFactor = 3.0;    // Ctrl-scroll distance multiplier
 
 static const double kMaxNotchStack = 9.0;  // owed-distance ceiling, in notch-equivalents
 static const int    kFrameHz       = 120;  // animation frame rate
+
+// Preset tables for Advanced Settings dropdowns (defaults match the constants above).
+static const wchar_t* const kFrameHzNames[4]      = { L"60 Hz (Power saver)", L"120 Hz (Default)", L"144 Hz", L"240 Hz" };
+static const int            kFrameHzVals[4]       = { 60, 120, 144, 240 };
+
+static const wchar_t* const kNotchCapNames[3]     = { L"Tight (4 notches)", L"Default (9 notches)", L"Long (18 notches)" };
+static const double         kNotchCapVals[3]      = { 4.0, 9.0, 18.0 };
+
+static const wchar_t* const kDragPxNames[3]       = { L"Default (6 px)", L"Medium (12 px)", L"Firm (20 px)" };
+static const int            kDragPxVals[3]        = { 6, 12, 20 };
+
+static const wchar_t* const kClickWinNames[3]     = { L"Fast (180 ms)", L"Default (260 ms)", L"Relaxed (380 ms)" };
+static const int            kClickWinVals[3]      = { 180, 260, 380 };
+
+static const wchar_t* const kHoldDelayNames[3]    = { L"Fast (160 ms)", L"Default (220 ms)", L"Relaxed (350 ms)" };
+static const int            kHoldDelayVals[3]     = { 160, 220, 350 };
+
+static const wchar_t* const kShakeFactorNames[5]  = { L"1.8\u00D7", L"2.4\u00D7", L"2.9\u00D7 (Default)", L"3.5\u00D7", L"4.5\u00D7" };
+static const double         kShakeFactorVals[5]   = { 1.8, 2.4, 2.9, 3.5, 4.5 };
+
+static const wchar_t* const kShakeMinDxNames[4]   = { L"3 px (Sensitive)", L"6 px (Default)", L"12 px", L"20 px (Firm)" };
+static const int            kShakeMinDxVals[4]    = { 3, 6, 12, 20 };
+
+static const wchar_t* const kShakeWinNames[4]     = { L"350 ms (Fast)", L"600 ms (Default)", L"850 ms", L"1100 ms (Relaxed)" };
+static const int            kShakeWinVals[4]      = { 350, 600, 850, 1100 };
+
+static const wchar_t* const kShakeRevNames[4]     = { L"4 flips (Easy)", L"6 flips (Default)", L"8 flips", L"10 flips (Hard)" };
+static const int            kShakeRevVals[4]      = { 4, 6, 8, 10 };
+
+static const wchar_t* const kShakeHoldNames[5]    = { L"50 ms", L"100 ms (Default)", L"250 ms", L"500 ms", L"1000 ms" };
+static const int            kShakeHoldVals[5]     = { 50, 100, 250, 500, 1000 };
+
+static const wchar_t* const kShakeGrowNames[4]    = { L"10 /s (Gentle)", L"22 /s (Default)", L"35 /s (Snappy)", L"50 /s (Instant)" };
+static const double         kShakeGrowVals[4]     = { 10.0, 22.0, 35.0, 50.0 };
+
+static const wchar_t* const kShakeShrinkNames[4]  = { L"6 /s (Slow fade)", L"15 /s (Default)", L"25 /s (Fast)", L"40 /s (Snap back)" };
+static const double         kShakeShrinkVals[4]   = { 6.0, 15.0, 25.0, 40.0 };
